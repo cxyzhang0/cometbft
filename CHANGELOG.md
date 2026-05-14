@@ -17,6 +17,30 @@
 ### STATE-BREAKING
 
 ### API-BREAKING
+*May 14, 2026*
+This patch release makes the validator's identity constant when presenting to the privval signer peer. Like node-id, this identity is also based on node_key.json.
+- Added a key-aware constructor for privval TCP listener identity:
+privval/utils.go (line 29)
+NewSignerListenerWithSecretConnKey(...) now accepts a provided key.
+Existing NewSignerListener(...) remains and preserves old behavior (ephemeral key) for backward compatibility.
+TCP path now validates key type/non-empty and errors early if invalid.
+- Wired node startup to pass persisted node key into the privval listener:
+node/setup.go (line 614)
+node/node.go (line 333)
+createAndStartPrivValidatorSocketClient(...) now takes secretConnKey crypto.PrivKey.
+Caller passes nodeKey.PrivKey (loaded from config.NodeKeyFile()).
+- Added integration coverage proving observed remote peer ID equals node_key.json ID:
+node/node_test.go (line 160)
+- - TestNodeSetPrivValTCP now captures the validator’s presented SecretConnection pubkey and asserts it matches expectedNodeKey.ID().
+- Validation run
+- - go test ./node -run TestNodeSetPrivValTCP -count=1 passed.
+- - go test ./node -count=1 passed.
+- - go test ./privval -count=1 passed.
+- Operational note
+This makes peer ID stable across restarts only if config/node_key.json is persisted (durable volume, not ephemeral container FS). Rotating/regenerating node_key.json will rotate the peer ID.
+
+## v0.38.21-patch
+
 
 ## v0.38.19
 

@@ -164,7 +164,30 @@ func TestNodeSetPrivValTCP(t *testing.T) {
 	defer os.RemoveAll(config.RootDir)
 	config.PrivValidatorListenAddr = addr
 
-	dialer := privval.DialTCPFn(addr, 100*time.Millisecond, ed25519.GenPrivKey())
+	expectedNodeKey, err := p2p.LoadOrGenNodeKey(config.NodeKeyFile())
+	require.NoError(t, err)
+
+	observedNodeID := make(chan p2p.ID, 1)
+	baseDialer := privval.DialTCPFn(addr, 100*time.Millisecond, ed25519.GenPrivKey())
+	dialer := func() (net.Conn, error) {
+		c, err := baseDialer()
+		if err != nil {
+			return nil, err
+		}
+
+		secretConn, ok := c.(*conn.SecretConnection)
+		if !ok {
+			return nil, fmt.Errorf("expected SecretConnection, got %T", c)
+		}
+
+		select {
+		case observedNodeID <- p2p.PubKeyToID(secretConn.RemotePubKey()):
+		default:
+		}
+
+		return c, nil
+	}
+
 	dialerEndpoint := privval.NewSignerDialerEndpoint(
 		log.TestingLogger(),
 		dialer,
@@ -188,6 +211,13 @@ func TestNodeSetPrivValTCP(t *testing.T) {
 	n, err := DefaultNewNode(config, log.TestingLogger())
 	require.NoError(t, err)
 	assert.IsType(t, &privval.RetrySignerClient{}, n.PrivValidator())
+
+	select {
+	case observed := <-observedNodeID:
+		assert.Equal(t, expectedNodeKey.ID(), observed)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting to observe validator SecretConnection peer ID")
+	}
 }
 
 // address without a protocol must result in error
