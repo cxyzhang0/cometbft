@@ -719,9 +719,10 @@ func saveGenesisDoc(db dbm.DB, genDoc *types.GenesisDoc) error {
 func createAndStartPrivValidatorSocketClient(
 	listenAddr,
 	chainID string,
+	secretConnKey crypto.PrivKey,
 	logger log.Logger,
 ) (types.PrivValidator, error) {
-	pve, err := privval.NewSignerListener(listenAddr, logger)
+	pve, err := privval.NewSignerListenerWithSecretConnKey(listenAddr, logger, secretConnKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start private validator: %w", err)
 	}

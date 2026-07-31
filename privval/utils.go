@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/cometbft/cometbft/crypto"
 	"github.com/cometbft/cometbft/crypto/ed25519"
 	"github.com/cometbft/cometbft/libs/log"
 	cmtnet "github.com/cometbft/cometbft/libs/net"
@@ -27,6 +28,16 @@ func IsConnTimeout(err error) bool {
 
 // NewSignerListener creates a new SignerListenerEndpoint using the corresponding listen address
 func NewSignerListener(listenAddr string, logger log.Logger) (*SignerListenerEndpoint, error) {
+	return NewSignerListenerWithSecretConnKey(listenAddr, logger, ed25519.GenPrivKey())
+}
+
+// NewSignerListenerWithSecretConnKey creates a new SignerListenerEndpoint
+// using the corresponding listen address and SecretConnection identity key.
+func NewSignerListenerWithSecretConnKey(
+	listenAddr string,
+	logger log.Logger,
+	secretConnKey crypto.PrivKey,
+) (*SignerListenerEndpoint, error) {
 	var listener net.Listener
 
 	protocol, address := cmtnet.ProtocolAndAddress(listenAddr)
@@ -38,9 +49,18 @@ func NewSignerListener(listenAddr string, logger log.Logger) (*SignerListenerEnd
 	case "unix":
 		listener = NewUnixListener(ln)
 	case "tcp":
-		// TODO: persist this key so external signer can actually authenticate us
-		listener = NewTCPListener(ln, ed25519.GenPrivKey())
+		tcpKey, ok := secretConnKey.(ed25519.PrivKey)
+		if !ok {
+			_ = ln.Close()
+			return nil, fmt.Errorf("wrong private key type for tcp listener: expected ed25519.PrivKey, got %T", secretConnKey)
+		}
+		if len(tcpKey) == 0 {
+			_ = ln.Close()
+			return nil, errors.New("missing private key for tcp listener")
+		}
+		listener = NewTCPListener(ln, tcpKey)
 	default:
+		_ = ln.Close()
 		return nil, fmt.Errorf(
 			"wrong listen address: expected either 'tcp' or 'unix' protocols, got %s",
 			protocol,
